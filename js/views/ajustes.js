@@ -6,7 +6,6 @@ import { icon } from '../icons.js';
 import { parseCode, validUrl, VERSION } from '../connect.js';
 import { TABLES } from '../schema.js';
 import { card, pageHead } from './shared.js';
-import * as diag from '../diag.js';
 
 function ago(iso) {
   if (!iso) return 'todavía no';
@@ -97,34 +96,11 @@ export function render({ go, book }) {
 
   const apariencia = section('Apariencia', seg([{ value: 'auto', label: 'Automático' }, { value: 'light', label: 'Claro' }, { value: 'dark', label: 'Oscuro' }], theme, (v) => { try { localStorage.setItem('de-theme', v); } catch {} window.__applyTheme(); store.emit(); }));
 
-  // Estado real de la memoria del celular: dónde están guardados los datos y si hay algo que hacer
-  const hs = store.health;
-  const enRespaldo = store.ops.length;
-  const memoria = section('Datos guardados en el celular', card([
-    h('div', { class: `note ${hs.degraded ? 'note-warn' : 'note-ok'}` }, icon(hs.degraded ? 'alert' : 'checkcircle', 18), h('span', null,
-      hs.degraded
-        ? (hs.note === 'sin-respaldo'
-          ? 'El celular no está guardando los cambios. Mientras no haya señal, no cierres la app: lo que cargues podría perderse.'
-          : 'La memoria principal del celular está fallando. Lo que cargues queda en una copia de respaldo y se sigue subiendo a la planilla.')
-        : 'Todo en orden: los datos se guardan bien en el celular.')),
-    kv('Memoria principal', hs.idb === 'ok' ? 'Funciona' : hs.idb === 'caída' ? 'Con problemas' : 'Sin abrir'),
-    kv('Cambios sin subir', `${enRespaldo}${hs.opsFromBackup ? ` (${hs.opsFromBackup} recuperados del respaldo)` : ''}`),
-    kv('Planilla leída desde', hs.snapFrom === 'base' ? 'Memoria principal' : hs.snapFrom === 'respaldo' ? 'Copia de respaldo' : 'Todavía no se leyó'),
-    (hs.degraded || hs.recovered) ? h('div', { class: 'btn-col' }, button({ label: 'Reintentar guardado', ic: 'refresh', tone: 'soft', block: true, onClick: async () => { const ok = await store.reabrir(); toast(ok ? 'Listo: se guardó todo' : 'Todavía no se pudo guardar', ok ? 'ok' : 'warn', 3500); } })) : null,
-  ]));
-
-  const registro = h('details', { class: 'adv diag' },
-    h('summary', null, 'Registro técnico (para ayudar a encontrar fallas)'),
-    h('pre', { class: 'diag-log' }, diag.dump() || 'Sin eventos todavía.'),
-    h('div', { class: 'btn-col' },
-      button({ label: 'Copiar registro', ic: 'copy', tone: 'soft', block: true, onClick: async () => { try { await navigator.clipboard.writeText(diag.dump()); toast('Copiado'); } catch { toast('No se pudo copiar. Mantené apretado el texto para copiarlo.', 'warn', 4000); } } }),
-      button({ label: 'Borrar registro', tone: 'ghost', block: true, onClick: () => { diag.clear(); toast('Registro borrado'); go('ajustes'); } })));
-
   const acerca = section('Acerca de', card([
-    kv('Versión', VERSION),
+    kv('Versión', VERSION), kv('Datos guardados en el celular', store.persistent ? 'Sí' : 'No (modo privado)'),
     kv('Registros', `${book.labores.length} labores · ${book.cargas.length} cargas · ${book.movs.length} movimientos`),
     kv('Tiempo de lectura', store.snapshot ? new Date(store.snapshot.at).toLocaleString('es-AR') : '—'),
   ]));
 
-  return { node: h('div', { class: 'page' }, pageHead('Ajustes', 'Conexión y sincronización'), estado, pendientes, memoria, conexion, instalar, apariencia, acerca, registro) };
+  return { node: h('div', { class: 'page' }, pageHead('Ajustes', 'Conexión y sincronización'), estado, pendientes, conexion, instalar, apariencia, acerca) };
 }

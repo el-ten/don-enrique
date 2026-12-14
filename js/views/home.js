@@ -29,14 +29,6 @@ function installNudge() {
   return el;
 }
 
-// Cambios que la planilla no aceptó: quedan fuera de la lista, así que se avisa en vez de dejarlos invisibles.
-function cambiosRechazados(go) {
-  const n = store.failed().length;
-  if (!n) return null;
-  return h('button', { type: 'button', class: 'note note-err tap-note', onclick: () => go('ajustes') }, icon('alert', 18),
-    h('span', null, h('b', null, n === 1 ? '1 cambio no entró a la planilla. ' : `${n} cambios no entraron a la planilla. `), 'Tocá para verlo y reintentar.'));
-}
-
 export function render({ go, book }) {
   const now = new Date();
   const abiertas = R.laboresAbiertas(book);
@@ -87,7 +79,6 @@ export function render({ go, book }) {
   return {
     node: h('div', { class: 'page' },
       hero,
-      cambiosRechazados(go),
       installNudge(),
       quick,
       section('En marcha', marcha.length ? marcha : card([emptyState('tractor', 'Nada en marcha', 'No hay labores ni camiones abiertos ahora.')])),

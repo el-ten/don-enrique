@@ -1,8 +1,7 @@
 // Arranque de la app: base local, rutas, barra superior/inferior y estado de sincronización.
 import { store } from './store.js';
-import * as diag from './diag.js';
 import { sync, startAutoSync } from './sync.js';
-import { h, $, toast, button } from './ui.js';
+import { h, $, toast } from './ui.js';
 import { icon } from './icons.js';
 import * as home from './views/home.js';
 import * as labores from './views/labores.js';
@@ -13,8 +12,6 @@ import * as servicios from './views/servicios.js';
 import * as facturas from './views/facturas.js';
 import * as ajustes from './views/ajustes.js';
 import * as bienvenida from './views/bienvenida.js';
-
-diag.installGlobalHandlers();
 
 const routes = {
   home, labores, cosecha, combustible, mas, ajustes,
@@ -29,7 +26,7 @@ const TABS = [
   { id: 'mas', label: 'Más', ic: 'grid' },
 ];
 
-let viewEl, tabbarEl, syncEl, fabEl, titleEl, healthEl;
+let viewEl, tabbarEl, syncEl, fabEl, titleEl;
 
 // Cápsula de la pestaña activa: se desliza de una pestaña a la otra
 let glider = null;
@@ -80,12 +77,7 @@ function renderNow(resetScroll = false, aY = null) {
   const { name, params } = current;
   const mod = routes[name] || home;
   const y = window.scrollY;
-  let out;
-  try { out = mod.render({ route: name, params, go, back, store, book: store.book }) || {}; } catch (e) {
-    // una pantalla que falla no debe dejar la app en blanco: se avisa y se puede seguir (los datos están guardados)
-    diag.log('pantalla', `${name}: ${e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e}`);
-    out = { node: pantallaConError() };
-  }
+  const out = mod.render({ route: name, params, go, back, store, book: store.book }) || {};
   viewEl.replaceChildren(out.node || '');
   viewEl.dataset.route = name;
   // pestaña activa
@@ -100,19 +92,6 @@ function renderNow(resetScroll = false, aY = null) {
   document.body.classList.toggle('has-fab', !!out.fab);
   if (aY !== null) window.scrollTo(0, aY); else if (resetScroll) window.scrollTo(0, 0); else window.scrollTo(0, y);
   renderSync();
-}
-
-function pantallaConError() {
-  return h('div', { class: 'page' }, h('div', { class: 'card' },
-    h('h2', null, 'Esta pantalla no se pudo mostrar'),
-    h('p', { class: 'prose' }, 'Tus datos siguen guardados en el celular. Probá de nuevo o volvé al inicio.'),
-    h('div', { class: 'btn-col' },
-      button({ label: 'Probar de nuevo', ic: 'refresh', tone: 'primary', block: true, onClick: () => renderNow() }),
-      button({ label: 'Ir al inicio', ic: 'home', tone: 'ghost', block: true, onClick: () => go('home') }))));
-}
-
-function mostrarCargando(texto) {
-  viewEl.replaceChildren(h('div', { class: 'boot-loading', role: 'status' }, icon('refresh', 28, 'spin'), h('p', null, texto)));
 }
 
 function renderWelcome() {
@@ -143,16 +122,6 @@ function renderSync() {
   syncEl.replaceChildren(icon(ic, 16, tone === 'busy' ? 'spin' : ''), h('span', null, text));
   syncEl.hidden = !store.config.mode;
   syncEl.setAttribute('aria-label', `Estado de sincronización: ${text}`);
-  // Aviso fijo si el celular no está pudiendo guardar en su memoria principal (lo pendiente igual queda en el respaldo)
-  const hb = healthEl;
-  if (hb) {
-    const mal = !!store.config.mode && store.health.degraded;
-    hb.hidden = !mal;
-    if (mal) hb.replaceChildren(icon('alert', 16), h('span', null, store.health.note === 'sin-respaldo'
-      ? 'El celular no está guardando los cambios. No cierres la app hasta que haya señal.'
-      : 'El celular no está guardando bien. Lo que cargues queda en una copia de respaldo.'),
-    h('button', { type: 'button', class: 'link', onclick: () => store.reabrir() }, 'Reintentar'));
-  }
 }
 
 // ---- deslizamiento al abrir una ficha / volver (como un "push" y un "pop" del iPhone) ----
@@ -234,17 +203,13 @@ window.__applyTheme = applyTheme;
 
 async function boot() {
   applyTheme();
-  viewEl = $('#view'); tabbarEl = $('#tabbar'); syncEl = $('#sync'); fabEl = $('#fab-slot'); titleEl = $('#brand-title'); healthEl = $('#health');
+  viewEl = $('#view'); tabbarEl = $('#tabbar'); syncEl = $('#sync'); fabEl = $('#fab-slot'); titleEl = $('#brand-title');
   tabbarEl.append(...TABS.map((t) => h('button', { type: 'button', 'data-tab': t.id, onclick: () => go(t.id) }, icon(t.ic, 24), h('span', null, t.label))));
   glider = h('span', { class: 'tab-glider off', 'aria-hidden': 'true' });
   tabbarEl.prepend(glider);
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => placeGlider(true)).observe(tabbarEl);
   syncEl.addEventListener('click', () => go('ajustes'));
-  // La base del celular puede tardar en abrir (pasa en el iPhone): mientras tanto se avisa, y nunca se queda esperando para siempre.
-  mostrarCargando('Abriendo tus datos…');
-  const lento = setTimeout(() => mostrarCargando('Está tardando más de lo normal, un momento…'), 4000);
-  try { await store.init(); } catch (e) { diag.log('arranque', e); }
-  clearTimeout(lento);
+  await store.init();
   store.subscribe(() => { renderSync(); safeRender(); });
   document.addEventListener('focusout', () => { if (pendingRender) setTimeout(() => { if (!document.activeElement || !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { pendingRender = false; renderNow(); } }, 60); });
   window.addEventListener('hashchange', () => {
@@ -255,12 +220,6 @@ async function boot() {
   });
   route(false);
   startAutoSync();
-  // Al volver de segundo plano la conexión con la base puede haber quedado muerta (iPhone): se abre una nueva.
-  let ultimaReapertura = Date.now();
-  const alVolver = () => { if (document.visibilityState !== 'visible' || Date.now() - ultimaReapertura < 3000) return; ultimaReapertura = Date.now(); store.reabrir(); };
-  document.addEventListener('visibilitychange', alVolver);
-  window.addEventListener('pageshow', (e) => { if (e.persisted) alVolver(); });
-  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then((ok) => diag.log('almacenamiento', ok ? 'protegido contra borrado' : 'sin protección especial'), () => {}); } catch { /* opcional */ }
   if (store.config.mode === 'live') sync({ quiet: true });
   else if (store.config.mode === 'demo' && !store.snapshot) sync();
   // reloj de la pantalla (tiempos de labores abiertas)
